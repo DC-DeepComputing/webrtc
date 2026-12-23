@@ -28,37 +28,30 @@ void WebRtcSpl_CrossCorrelationRvv(int32_t* cross_correlation,
                                    size_t dim_cross_correlation,
                                    int right_shifts,
                                    int step_seq2) {
+  const size_t vlmax = __riscv_vsetvlmax_e16m2();
+  const size_t red_vl = __riscv_vsetvl_e32m4(dim_seq);
+
   for (size_t i = 0; i < dim_cross_correlation; i++) {
     const int16_t* a = seq1;
     const int16_t* b = seq2 + step_seq2 * (int)i;
     size_t n = dim_seq;
 
-    vint32m4_t acc = __riscv_vmv_v_x_i32m4(0, 32);
+    vint32m4_t acc = __riscv_vmv_v_x_i32m4(0, vlmax);
 
-    while (n >= 32) {
-      vint16m2_t va = __riscv_vle16_v_i16m2(a, 32);
-      vint16m2_t vb = __riscv_vle16_v_i16m2(b, 32);
-      vint32m4_t prod = __riscv_vwmul_vv_i32m4(va, vb, 32);
-      prod = __riscv_vsra_vx_i32m4(prod, right_shifts, 32);
-      acc = __riscv_vadd_vv_i32m4(acc, prod, 32);
-      a += 32;
-      b += 32;
-      n -= 32;
-    }
     while (n != 0) {
       const size_t vl = __riscv_vsetvl_e16m2(n);
       vint16m2_t va = __riscv_vle16_v_i16m2(a, vl);
       vint16m2_t vb = __riscv_vle16_v_i16m2(b, vl);
       vint32m4_t prod = __riscv_vwmul_vv_i32m4(va, vb, vl);
       prod = __riscv_vsra_vx_i32m4(prod, right_shifts, vl);
-      acc = __riscv_vadd_vv_i32m4(acc, prod, vl);
+      acc = __riscv_vadd_vv_i32m4_tu(acc, acc, prod, vl);
       a += vl;
       b += vl;
       n -= vl;
     }
 
     vint32m1_t reduced = __riscv_vredsum_vs_i32m4_i32m1(
-        acc, __riscv_vmv_v_x_i32m1(0, 8), 32);
+        acc, __riscv_vmv_v_x_i32m1(0, 1), red_vl);
     *cross_correlation++ = __riscv_vmv_x_s_i32m1_i32(reduced);
   }
 }
